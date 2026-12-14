@@ -1,0 +1,16 @@
+{
+  "name": "KITTY — Moonlit Study Pomodoro",
+  "short_name": "KITTY",
+  "description": "A cozy Dark Academia pixel-art Pomodoro timer for rainy moonlit study sessions.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#120d18",
+  "theme_color": "#16101c",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
