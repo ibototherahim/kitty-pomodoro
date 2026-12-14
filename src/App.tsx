@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MiniWidget } from './components/MiniWidget'
 import {
@@ -21,6 +21,7 @@ import { soundEngine } from './lib/sound'
 import { loadSettings, loadTasks, saveSettings, saveTasks } from './lib/storage'
 import type { Settings, TabId, Task } from './lib/types'
 import { usePomodoro } from './lib/usePomodoro'
+import { VideoPipController } from './lib/videoPip'
 
 interface DocumentPiP {
   requestWindow: (opts: { width: number; height: number }) => Promise<Window>
@@ -32,8 +33,21 @@ export function App() {
   const [tasks, setTasks] = useState<Task[]>(() => loadTasks())
   const [compactMode, setCompactMode] = useState(false)
   const [pipWindow, setPipWindow] = useState<Window | null>(null)
+  const [videoPipActive, setVideoPipActive] = useState(false)
+  const videoPipRef = useRef<VideoPipController | null>(null)
 
   const timer = usePomodoro(settings)
+
+  // Keep fallback Video PiP canvas synced with live timer state
+  useEffect(() => {
+    if (!videoPipActive || !videoPipRef.current) return
+    videoPipRef.current.render({
+      phase: timer.phase,
+      running: timer.running,
+      secondsLeft: timer.secondsLeft,
+      completedToday: timer.stats.completed
+    })
+  }, [videoPipActive, timer.phase, timer.running, timer.secondsLeft, timer.stats.completed])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
@@ -82,22 +96,43 @@ export function App() {
   }, [settings.soundOn, settings.volume])
 
   const openMiniWidget = useCallback(async () => {
-    // If PiP is already open, close it
+    // Close active Document PiP if open
     if (pipWindow && !pipWindow.closed) {
       pipWindow.close()
       setPipWindow(null)
       return
     }
+    // Close active Video PiP if open
+    if (videoPipActive && videoPipRef.current) {
+      await videoPipRef.current.close()
+      setVideoPipActive(false)
+      return
+    }
 
+    // 1. Primary: Interactive Always-on-Top Document Picture-in-Picture (Chrome / Edge / Brave / Arc)
     const dpip = (window as unknown as { documentPictureInPicture?: DocumentPiP }).documentPictureInPicture
     if (dpip && typeof dpip.requestWindow === 'function') {
       try {
         const win = await dpip.requestWindow({ width: 344, height: 186 })
-        // Copy stylesheets & fonts into the PiP window
-        Array.from(document.querySelectorAll('link[rel="stylesheet"], style')).forEach((node) => {
-          win.document.head.appendChild(node.cloneNode(true))
+        // Inject all loaded stylesheet rules + external font links with absolute hrefs so about:blank resolves cleanly
+        Array.from(document.styleSheets).forEach((sheet) => {
+          try {
+            const cssText = Array.from(sheet.cssRules)
+              .map((rule) => rule.cssText)
+              .join('\n')
+            const styleEl = win.document.createElement('style')
+            styleEl.textContent = cssText
+            win.document.head.appendChild(styleEl)
+          } catch {
+            if (sheet.href) {
+              const linkEl = win.document.createElement('link')
+              linkEl.rel = 'stylesheet'
+              linkEl.href = sheet.href
+              win.document.head.appendChild(linkEl)
+            }
+          }
         })
-        win.document.title = 'KITTY — Mini Timer'
+        win.document.title = 'KITTY — Floating Timer'
         win.document.body.className = 'pip-body'
         const rootEl = win.document.createElement('div')
         rootEl.id = 'pip-root'
@@ -109,12 +144,34 @@ export function App() {
         setPipWindow(win)
         return
       } catch {
-        // Fallback to in-page compact mode if PiP fails
+        // Fall through to Video PiP
       }
     }
 
+    // 2. Fallback: Universal OS Always-on-Top Video Picture-in-Picture (Safari / Firefox)
+    if (!videoPipRef.current) {
+      videoPipRef.current = new VideoPipController()
+    }
+    if (videoPipRef.current.isSupported()) {
+      const ok = await videoPipRef.current.open(
+        {
+          phase: timer.phase,
+          running: timer.running,
+          secondsLeft: timer.secondsLeft,
+          completedToday: timer.stats.completed
+        },
+        timer.toggle,
+        () => setVideoPipActive(false)
+      )
+      if (ok) {
+        setVideoPipActive(true)
+        return
+      }
+    }
+
+    // 3. Last resort (mobile browsers): compact mini card
     setCompactMode((prev) => !prev)
-  }, [pipWindow])
+  }, [pipWindow, videoPipActive, timer])
 
   // Keyboard shortcuts (Space = start/pause, Esc = close modal)
   useEffect(() => {
@@ -168,19 +225,20 @@ export function App() {
             <div className="titlebar-controls">
               <button
                 type="button"
-                className={`chrome-btn ${pipWindow ? 'is-active' : ''}`}
+                className={`chrome-pill-btn ${pipWindow || videoPipActive ? 'is-active' : ''}`}
                 onClick={openMiniWidget}
-                title="Always-on-top Mini Widget"
-                aria-label="Toggle always-on-top Mini Widget"
+                title="Pop out always-on-top floating timer (stays visible over other tabs & apps)"
+                aria-label="Toggle always-on-top floating timer"
               >
                 <MiniModeIcon className="chrome-svg" />
+                <span>{pipWindow || videoPipActive ? 'FLOATING' : 'FLOAT'}</span>
               </button>
               <button
                 type="button"
                 className={`chrome-btn ${settings.rainOn ? 'is-active' : ''}`}
                 onClick={() => updateSettings({ rainOn: !settings.rainOn })}
-                title={settings.rainOn ? 'Turn rain ambience off' : 'Turn rain ambience on'}
-                aria-label="Toggle rain ambience"
+                title={settings.rainOn ? 'Turn rain sound off' : 'Turn rain sound on'}
+                aria-label="Toggle rain sound"
               >
                 <RainIcon active={settings.rainOn} className="chrome-svg" />
               </button>
@@ -210,6 +268,7 @@ export function App() {
                   phase={timer.phase}
                   running={timer.running}
                   secondsLeft={timer.secondsLeft}
+                  rainOn={settings.rainOn}
                   onToggle={timer.toggle}
                   onSelectPhase={timer.selectPhase}
                   onPetKitty={handlePetKitty}

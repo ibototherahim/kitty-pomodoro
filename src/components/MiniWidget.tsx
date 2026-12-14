@@ -26,12 +26,17 @@ export const MiniWidget: React.FC<MiniWidgetProps> = ({
   onReset,
   onExpand
 }) => {
+  const catSrc = new URL(
+    running ? './art/cat-awake.png' : './art/cat-sleep.png',
+    window.location.href
+  ).href
+
   return (
     <div className={`mini-widget ${isPipWindow ? 'is-pip' : ''}`}>
       <div className="mini-top">
         <div className="mini-brand">
           <img
-            src={running ? './art/cat-awake.png' : './art/cat-sleep.png'}
+            src={catSrc}
             alt="Kitty"
             className="mini-cat"
           />

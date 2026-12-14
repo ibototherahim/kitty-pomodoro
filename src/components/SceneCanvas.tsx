@@ -1,11 +1,13 @@
 import React, { useState } from 'react'
 import { formatTime, phaseTitle } from '../lib/usePomodoro'
 import type { Phase } from '../lib/types'
+import { AmbientCanvas } from './AmbientCanvas'
 
 interface SceneCanvasProps {
   phase: Phase
   running: boolean
   secondsLeft: number
+  rainOn: boolean
   onToggle: () => void
   onSelectPhase: (phase: Phase) => void
   onPetKitty: () => void
@@ -15,6 +17,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   phase,
   running,
   secondsLeft,
+  rainOn,
   onToggle,
   onSelectPhase,
   onPetKitty
@@ -34,6 +37,9 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         className="scene-backdrop"
         draggable={false}
       />
+
+      {/* Native pixel-grid animated rain (masked behind mullions), coffee steam, and candle motes */}
+      <AmbientCanvas rainBoost={rainOn} />
 
       {/* Phase selector pills */}
       <div className="phase-pills" role="tablist" aria-label="Timer mode">
